@@ -155,7 +155,7 @@ exports_files(glob(
 # gazelle:exclude comp/forwarder/eventplatform/fx
 # gazelle:exclude comp/forwarder/eventplatform/impl
 # gazelle:exclude comp/forwarder/eventplatform/mock
-# gazelle:exclude comp/forwarder/orchestrator/orchestratorimpl
+# gazelle:exclude comp/forwarder/orchestrator/impl
 # gazelle:exclude comp/haagent/fx
 # gazelle:exclude comp/haagent/impl
 # gazelle:exclude comp/host-profiler/collector/fx
