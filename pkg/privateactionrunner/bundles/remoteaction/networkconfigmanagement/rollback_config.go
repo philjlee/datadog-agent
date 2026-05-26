@@ -54,6 +54,12 @@ type RollbackConfigInputs struct {
 	ConfigHash string `json:"hash"`
 }
 
+// RollbackConfigOutputs is the output of a rollbackConfig action.
+type RollbackConfigOutputs struct {
+	Success bool   `json:"success,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
 // Run executes the rollbackConfig action
 func (h *RollbackConfigHandler) Run(
 	ctx context.Context,
@@ -122,5 +128,8 @@ func (h *RollbackConfigHandler) Run(
 		return nil, fmt.Errorf("cannot push config to device %q: %w", inputs.DeviceID, err)
 	}
 
-	return nil, nil
+	return RollbackConfigOutputs{
+		Success: false,
+		Error:   "not implemented",
+	}, nil
 }
