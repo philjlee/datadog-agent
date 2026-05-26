@@ -19,6 +19,8 @@ import (
 	agenttelemetry "github.com/DataDog/datadog-agent/comp/core/agenttelemetry/def"
 	agenttelemetryfx "github.com/DataDog/datadog-agent/comp/core/agenttelemetry/fx"
 	coreconfig "github.com/DataDog/datadog-agent/comp/core/config"
+	configdef "github.com/DataDog/datadog-agent/comp/core/config/def"
+	coreconfigfx "github.com/DataDog/datadog-agent/comp/core/config/fx"
 	configsync "github.com/DataDog/datadog-agent/comp/core/configsync/def"
 	configsyncfx "github.com/DataDog/datadog-agent/comp/core/configsync/fx"
 	delegatedauthfx "github.com/DataDog/datadog-agent/comp/core/delegatedauth/fx"
@@ -87,7 +89,7 @@ func runTraceAgentProcess(ctx context.Context, cliParams *Params, defaultConfPat
 		secretsfx.Module(),
 		delegatedauthfx.Module(),
 		telemetryfx.Module(),
-		coreconfig.Module(),
+		coreconfigfx.Module(),
 		fx.Provide(func() log.Params {
 			return log.ForDaemon("TRACE", "apm_config.log_file", traceconfigimpl.DefaultLogFilePath)
 		}),
@@ -103,7 +105,7 @@ func runTraceAgentProcess(ctx context.Context, cliParams *Params, defaultConfPat
 				// that we do not need the container tagging provided by the
 				// remote tagger in this environment, so we can use the noop
 				// tagger instead.
-				Disable: func(_ coreconfig.Component) bool { return serverlessenv.IsAzureAppServicesExtension() },
+				Disable: func(_ configdef.Component) bool { return serverlessenv.IsAzureAppServicesExtension() },
 			},
 			tagger.NewRemoteParams()),
 		fx.Invoke(func(_ traceconfigdef.Component) {}),

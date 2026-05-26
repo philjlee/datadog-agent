@@ -14,6 +14,7 @@ import (
 	"go.uber.org/fx"
 	"go.yaml.in/yaml/v2"
 
+	configdef "github.com/DataDog/datadog-agent/comp/core/config/def"
 	delegatedauth "github.com/DataDog/datadog-agent/comp/core/delegatedauth/def"
 	delegatedauthnooptypes "github.com/DataDog/datadog-agent/comp/core/delegatedauth/noop-impl/types"
 	flaretypes "github.com/DataDog/datadog-agent/comp/core/flare/types"
@@ -47,13 +48,13 @@ type dependencies struct {
 type provides struct {
 	fx.Out
 
-	Comp          Component
+	Comp          configdef.Component
 	FlareProvider flaretypes.Provider
 }
 
 // NewServerlessConfig initializes a config component from the given config file
 // TODO: serverless must be eventually migrated to fx, this workaround will then become obsolete - ts should not be created directly in this fashion.
-func NewServerlessConfig(path string) (Component, error) {
+func NewServerlessConfig(path string) (configdef.Component, error) {
 	options := []func(*Params){WithConfigName("serverless")}
 
 	_, err := os.Stat(path)
@@ -69,7 +70,7 @@ func NewServerlessConfig(path string) (Component, error) {
 	return newConfig(d)
 }
 
-func newComponent(deps dependencies) (provides, error) {
+func NewComponent(deps dependencies) (provides, error) {
 	c, err := newConfig(deps)
 	return provides{
 		Comp:          c,

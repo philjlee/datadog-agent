@@ -7,11 +7,14 @@
 package fx
 
 import (
+	"go.uber.org/fx"
+
 	config "github.com/DataDog/datadog-agent/comp/core/config"
 	"github.com/DataDog/datadog-agent/pkg/util/fxutil"
 )
 
 // Module defines the fx options for this component
 func Module() fxutil.Module {
-	return config.Module()
+	return fxutil.Component(
+		fx.Provide(config.NewComponent))
 }

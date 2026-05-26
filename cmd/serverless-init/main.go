@@ -20,6 +20,8 @@ import (
 	"github.com/DataDog/datadog-agent/comp/core/autodiscovery"
 	"github.com/DataDog/datadog-agent/comp/core/autodiscovery/autodiscoveryimpl"
 	coreconfig "github.com/DataDog/datadog-agent/comp/core/config"
+	configdef "github.com/DataDog/datadog-agent/comp/core/config/def"
+	coreconfigfx "github.com/DataDog/datadog-agent/comp/core/config/fx"
 	delegatedauth "github.com/DataDog/datadog-agent/comp/core/delegatedauth/def"
 	delegatedauthfx "github.com/DataDog/datadog-agent/comp/core/delegatedauth/fx"
 	healthprobeDef "github.com/DataDog/datadog-agent/comp/core/healthprobe/def"
@@ -34,7 +36,7 @@ import (
 	localTaggerFx "github.com/DataDog/datadog-agent/comp/core/tagger/fx"
 	nooptelemetry "github.com/DataDog/datadog-agent/comp/core/telemetry/fx-noop"
 	workloadfilterfx "github.com/DataDog/datadog-agent/comp/core/workloadfilter/fx"
-	healthplatform "github.com/DataDog/datadog-agent/comp/healthplatform"
+	healthplatformnoopfx "github.com/DataDog/datadog-agent/comp/healthplatform/fx-noop"
 	logscompression "github.com/DataDog/datadog-agent/comp/serializer/logscompression/def"
 	logscompressionfx "github.com/DataDog/datadog-agent/comp/serializer/logscompression/fx"
 
@@ -75,8 +77,8 @@ func main() {
 		delegatedauthfx.Module(),
 		workloadfilterfx.Module(),
 		autodiscoveryimpl.Module(),
-		healthplatform.Bundle(),
-		fx.Provide(func(config coreconfig.Component) healthprobeDef.Options {
+		healthplatformnoopfx.Module(),
+		fx.Provide(func(config configdef.Component) healthprobeDef.Options {
 			return healthprobeDef.Options{
 				Port:           config.GetInt("health_port"),
 				LogsGoroutines: config.GetBool("log_all_goroutines_when_unhealthy"),
@@ -86,7 +88,7 @@ func main() {
 		healthprobeFx.Module(),
 		workloadmetafx.Module(workloadmeta.NewParams()),
 		fx.Supply(coreconfig.NewParams("")),
-		coreconfig.Module(),
+		coreconfigfx.Module(),
 		logscompressionfx.Module(),
 		secretsfx.Module(),
 		fx.Supply(logdef.ForOneShot(modeConf.LoggerName, "error", true)),

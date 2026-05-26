@@ -13,10 +13,7 @@
 package config
 
 import (
-	"go.uber.org/fx"
-
 	configdef "github.com/DataDog/datadog-agent/comp/core/config/def"
-	"github.com/DataDog/datadog-agent/pkg/util/fxutil"
 )
 
 // team: agent-configuration
@@ -24,9 +21,3 @@ import (
 // Component is the component type.
 // Deprecated: use comp/core/config/def instead.
 type Component = configdef.Component
-
-// Module defines the fx options for this component.
-func Module() fxutil.Module {
-	return fxutil.Component(
-		fx.Provide(newComponent))
-}

@@ -3,9 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "config",
     srcs = [
-        "component.go",
         "config.go",
-        "config_mock.go",
         "params.go",
         "params_darwin.go",
         "params_freebsd.go",
@@ -22,12 +20,9 @@ go_library(
         "//comp/core/flare/types",
         "//comp/core/secrets/def",
         "//comp/core/secrets/noop-impl/types",
-        "//pkg/config/mock",
         "//pkg/config/model",
         "//pkg/config/setup",
         "//pkg/util/defaultpaths",
-        "//pkg/util/fxutil",
-        "@in_yaml_go_yaml_v2//:yaml",
         "@org_uber_go_fx//:fx",
     ] + select({
         "@rules_go//go/platform:windows": [

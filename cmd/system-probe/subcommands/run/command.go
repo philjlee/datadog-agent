@@ -34,6 +34,8 @@ import (
 	autoexit "github.com/DataDog/datadog-agent/comp/agent/autoexit/def"
 	autoexitfx "github.com/DataDog/datadog-agent/comp/agent/autoexit/fx"
 	"github.com/DataDog/datadog-agent/comp/core/config"
+	configdef "github.com/DataDog/datadog-agent/comp/core/config/def"
+	configfx "github.com/DataDog/datadog-agent/comp/core/config/fx"
 	configstreamconsumer "github.com/DataDog/datadog-agent/comp/core/configstreamconsumer/def"
 	configstreamconsumerfx "github.com/DataDog/datadog-agent/comp/core/configstreamconsumer/fx"
 	configsync "github.com/DataDog/datadog-agent/comp/core/configsync/def"
@@ -151,7 +153,7 @@ func Commands(globalParams *command.GlobalParams) []*cobra.Command {
 func getSharedFxOption() fx.Option {
 	return fx.Options(
 		fx.Supply(log.ForDaemon(command.LoggerName, "log_file", common.DefaultLogFile)),
-		config.Module(),
+		configfx.Module(),
 		delegatedauthnoopfx.Module(),
 		sysprobeconfigfx.Module(),
 		systemprobeloggerfx.Module(),
@@ -161,7 +163,7 @@ func getSharedFxOption() fx.Option {
 		secretsnoopfx.Module(),
 		statsdFx.Module(),
 		rcclientfx.Module(),
-		fx.Provide(func(config config.Component, sysprobeconfig sysprobeconfig.Component) healthprobe.Options {
+		fx.Provide(func(config configdef.Component, sysprobeconfig sysprobeconfig.Component) healthprobe.Options {
 			return healthprobe.Options{
 				Port:           sysprobeconfig.SysProbeObject().HealthPort,
 				LogsGoroutines: config.GetBool("log_all_goroutines_when_unhealthy"),
@@ -194,7 +196,7 @@ func getSharedFxOption() fx.Option {
 		}),
 		settingsfx.Module(),
 		logscompressionfx.Module(),
-		fx.Provide(func(config config.Component, statsd statsd.Component) (ddgostatsd.ClientInterface, error) {
+		fx.Provide(func(config configdef.Component, statsd statsd.Component) (ddgostatsd.ClientInterface, error) {
 			return statsd.CreateForHostPort(configutils.GetBindHost(config), config.GetInt("dogstatsd_port"))
 		}),
 		remotehostnameimpl.Module(
@@ -286,7 +288,7 @@ func isConfigstreamEnabled(cliConfigPath string) bool {
 
 // run starts the main loop.
 func run(
-	_ config.Component,
+	_ configdef.Component,
 	rcclient rcclient.Component,
 	_ pid.Component,
 	_ healthprobe.Component,

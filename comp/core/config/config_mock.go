@@ -10,16 +10,17 @@ package config
 import (
 	"testing"
 
+	configdef "github.com/DataDog/datadog-agent/comp/core/config/def"
 	"github.com/DataDog/datadog-agent/pkg/config/mock"
 )
 
 // NewMock returns a mock for the config component
-func NewMock(t testing.TB) Component {
+func NewMock(t testing.TB) configdef.Component {
 	return &cfg{Config: mock.New(t)}
 }
 
 // NewMockWithOverrides create a mock config and call SetWithoutSource on evey item in overrides
-func NewMockWithOverrides(t testing.TB, overrides map[string]interface{}) Component {
+func NewMockWithOverrides(t testing.TB, overrides map[string]interface{}) configdef.Component {
 	conf := mock.New(t)
 	for k, v := range overrides {
 		conf.SetWithoutSource(k, v)
@@ -28,11 +29,11 @@ func NewMockWithOverrides(t testing.TB, overrides map[string]interface{}) Compon
 }
 
 // NewMockFromYAML returns a mock for the config component with the given YAML content loaded into it.
-func NewMockFromYAML(t testing.TB, yaml string) Component {
+func NewMockFromYAML(t testing.TB, yaml string) configdef.Component {
 	return &cfg{Config: mock.NewFromYAML(t, yaml)}
 }
 
 // NewMockFromYAMLFile returns a mock for the config component with the given YAML file loaded into it.
-func NewMockFromYAMLFile(t testing.TB, yamlFilePath string) Component {
+func NewMockFromYAMLFile(t testing.TB, yamlFilePath string) configdef.Component {
 	return &cfg{Config: mock.NewFromFile(t, yamlFilePath)}
 }

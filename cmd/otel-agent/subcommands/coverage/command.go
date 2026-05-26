@@ -16,6 +16,8 @@ import (
 
 	"github.com/DataDog/datadog-agent/cmd/otel-agent/subcommands"
 	"github.com/DataDog/datadog-agent/comp/core/config"
+	configdef "github.com/DataDog/datadog-agent/comp/core/config/def"
+	configfx "github.com/DataDog/datadog-agent/comp/core/config/fx"
 	delegatedauthnoopfx "github.com/DataDog/datadog-agent/comp/core/delegatedauth/fx-noop"
 	ipc "github.com/DataDog/datadog-agent/comp/core/ipc/def"
 	ipcfx "github.com/DataDog/datadog-agent/comp/core/ipc/fx"
@@ -45,7 +47,7 @@ func MakeCommand(globalParamsGetter func() *subcommands.GlobalParams) *cobra.Com
 				fx.Supply(log.ForOneShot(globalParams.LoggerName, "off", true)),
 				secretsnoopfx.Module(),
 				delegatedauthnoopfx.Module(),
-				config.Module(),
+				configfx.Module(),
 				ipcfx.ModuleReadOnly(),
 			)
 		},
@@ -53,7 +55,7 @@ func MakeCommand(globalParamsGetter func() *subcommands.GlobalParams) *cobra.Com
 	}
 }
 
-func requestCoverage(_ log.Component, _ config.Component, ipc ipc.Component) error {
+func requestCoverage(_ log.Component, _ configdef.Component, ipc ipc.Component) error {
 	extensionURL := pkgconfigsetup.Datadog().GetString("otelcollector.extension_url")
 	u, err := url.Parse(extensionURL)
 	if err != nil {

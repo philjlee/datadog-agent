@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/DataDog/datadog-agent/comp/core/config"
+	configdef "github.com/DataDog/datadog-agent/comp/core/config/def"
 	configsync "github.com/DataDog/datadog-agent/comp/core/configsync/def"
 	ipc "github.com/DataDog/datadog-agent/comp/core/ipc/def"
 	log "github.com/DataDog/datadog-agent/comp/core/log/def"
@@ -25,14 +25,14 @@ type Requires struct {
 	compdef.In
 	Lc compdef.Lifecycle
 
-	Config     config.Component
+	Config     configdef.Component
 	Log        log.Component
 	IPCClient  ipc.HTTPClient
 	SyncParams configsync.Params
 }
 
 type configSync struct {
-	Config config.Component
+	Config configdef.Component
 	Log    log.Component
 
 	url       *url.URL
