@@ -121,7 +121,7 @@ build do
     copy 'bin/agent', "#{install_dir}/bin/"
   else
     copy 'bin/agent/ddtray.exe', "#{install_dir}/bin/agent"
-    copy 'bin/agent/agent.exe', "#{install_dir}/bin/agent"
+    copy_with_pdb 'bin/agent/agent.exe', "#{install_dir}/bin/agent"
     copy 'bin/agent/dist', "#{install_dir}/bin/agent"
     mkdir "#{install_dir}/bin/scripts/"
     copy "#{project_dir}/omnibus/windows-scripts/iis-instrumentation.bat", "#{install_dir}/bin/scripts/"
@@ -138,7 +138,7 @@ build do
     move 'bin/installer/installer', "#{install_dir}/embedded/bin"
   elsif windows_target?
     command "dda inv -- -e installer.build #{fips_args} --install-path=#{install_dir}", env: env, :live_stream => Omnibus.logger.live_stream(:info)
-    move 'bin/installer/installer.exe', "#{install_dir}/datadog-installer.exe"
+    move_with_pdb 'bin/installer/installer.exe', "#{install_dir}/datadog-installer.exe"
   end
 
   if linux_target?
@@ -154,7 +154,7 @@ build do
   end
 
   if windows_target?
-    copy 'bin/trace-agent/trace-agent.exe', "#{install_dir}/bin/agent"
+    copy_with_pdb 'bin/trace-agent/trace-agent.exe', "#{install_dir}/bin/agent"
   else
     copy 'bin/trace-agent/trace-agent', "#{install_dir}/embedded/bin"
   end
@@ -165,7 +165,7 @@ build do
   end
 
   if windows_target?
-    copy 'bin/process-agent/process-agent.exe', "#{install_dir}/bin/agent"
+    copy_with_pdb 'bin/process-agent/process-agent.exe', "#{install_dir}/bin/agent"
   elsif not heroku_target?
     copy 'bin/process-agent/process-agent', "#{install_dir}/embedded/bin"
   end
@@ -175,7 +175,7 @@ build do
     command "dda inv -- -e privateactionrunner.build --install-path=#{install_dir} --flavor #{flavor_arg}", :env => env, :live_stream => Omnibus.logger.live_stream(:info)
 
     if windows_target?
-      copy 'bin/privateactionrunner/privateactionrunner.exe', "#{install_dir}/bin/agent"
+      copy_with_pdb 'bin/privateactionrunner/privateactionrunner.exe', "#{install_dir}/bin/agent"
     elsif not heroku_target?
       copy 'bin/privateactionrunner/privateactionrunner', "#{install_dir}/embedded/bin"
     end
@@ -191,7 +191,7 @@ build do
     end
 
     if windows_target?
-      copy 'bin/system-probe/system-probe.exe', "#{install_dir}/bin/agent"
+      copy_with_pdb 'bin/system-probe/system-probe.exe', "#{install_dir}/bin/agent"
     else
       copy "bin/system-probe/system-probe", "#{install_dir}/embedded/bin"
     end
@@ -242,7 +242,7 @@ build do
   unless heroku_target?
     command "dda inv -- -e security-agent.build #{fips_args} --install-path=#{install_dir}", :env => env, :live_stream => Omnibus.logger.live_stream(:info)
     if windows_target?
-      copy 'bin/security-agent/security-agent.exe', "#{install_dir}/bin/agent"
+      copy_with_pdb 'bin/security-agent/security-agent.exe', "#{install_dir}/bin/agent"
     else
       copy 'bin/security-agent/security-agent', "#{install_dir}/embedded/bin"
     end
@@ -260,7 +260,7 @@ build do
   if !heroku_target?
     command "dda inv -- -e secret-generic-connector.build #{fips_args}", :env => env, :live_stream => Omnibus.logger.live_stream(:info)
     if windows_target?
-      copy 'bin/secret-generic-connector/secret-generic-connector.exe', "#{install_dir}/bin/agent"
+      copy_with_pdb 'bin/secret-generic-connector/secret-generic-connector.exe', "#{install_dir}/bin/agent"
     else
       copy 'bin/secret-generic-connector/secret-generic-connector', "#{install_dir}/embedded/bin"
     end

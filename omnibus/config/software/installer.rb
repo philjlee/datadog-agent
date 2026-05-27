@@ -66,6 +66,6 @@ build do
     end
   elsif windows_target?
     command "dda inv -- -e installer.build --install-path=#{install_dir}", env: env, :live_stream => Omnibus.logger.live_stream(:info)
-    copy 'bin/installer/installer.exe', "#{install_dir}/datadog-installer.exe"
+    copy_with_pdb 'bin/installer/installer.exe', "#{install_dir}/datadog-installer.exe"
   end
 end
