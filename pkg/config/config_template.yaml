@@ -543,6 +543,28 @@ api_key:
 #
 # gce_metadata_timeout: 1000
 
+## @param gpu - custom object - optional
+## Configuration for GPU Monitoring on non-containerized Linux hosts.
+## Both this section and the gpu_monitoring section in system-probe.yaml must be configured.
+#
+# gpu:
+
+#   # @param enabled - boolean - optional - default: false
+#   # @env DD_GPU_ENABLED - boolean - optional - default: false
+#   # Set to true to enable the GPU check in the core Agent.
+#   # Required for GPU monitoring on non-containerized Linux hosts.
+#   # Must be used together with gpu_monitoring.enabled: true in system-probe.yaml.
+#
+#   enabled: false
+
+## @param enable_nvml_detection - boolean - optional - default: true
+## @env DD_ENABLE_NVML_DETECTION - boolean - optional - default: true
+## Set to true to enable auto-detection of NVIDIA GPUs via the NVML library.
+## When enabled, the GPU check is started automatically whenever NVIDIA GPUs
+## and their drivers are detected. Requires gpu.enabled: true to take effect.
+#
+# enable_nvml_detection: true
+
 ## @param collect_gpu_tags - boolean - optional - default: true
 ## @env DD_COLLECT_GPU_TAGS - boolean - optional - default: true
 ## Collect GPU related host tags
