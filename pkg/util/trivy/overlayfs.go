@@ -21,53 +21,41 @@ import (
 	"github.com/DataDog/ddtrivy"
 
 	ftypes "github.com/aquasecurity/trivy/pkg/fanal/types"
-	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/samber/lo"
 )
 
+// errLayerCountMismatch fires when an overlayfs mount (or equivalent
+// source for docker / crio) exposes a different number of layer paths
+// than the image config has diff_ids. The two are 1:1 by OCI spec
+// (manifest.md L70-72, config.md L220) and by the storage backends'
+// contracts; a divergence is a signal that some upstream invariant has
+// been violated and we should refuse to scan rather than guess.
+var errLayerCountMismatch = errors.New("overlayfs mount layer count does not match image config")
+
+// fakeContainer adapts a pre-paired set of LayerPaths into the
+// ftypes.Container surface trivy expects. It carries imgMeta separately
+// so the CRI-O wrapper can read its History entries for ConfigFile().
 type fakeContainer struct {
-	layerIDs   []string
-	imgMeta    *workloadmeta.ContainerImageMetadata
-	layerPaths []string
-	layers     []ftypes.LayerPath
+	imgMeta *workloadmeta.ContainerImageMetadata
+	layers  []ftypes.LayerPath
 }
 
-// layerIDs and layerPaths must both be in image-config order (bottom-up);
-// paths from overlay mount syntax must be reversed by the caller, else each
-// DiffID is paired with the wrong layer and trivy's DiffID-keyed blob cache
-// gets poisoned. Empty-layer history markers in imgMeta.Layers are filtered
-// to keep the i-th non-empty entry aligned with layerIDs[i].
-func newFakeContainer(layerPaths []string, imgMeta *workloadmeta.ContainerImageMetadata, layerIDs []string) (*fakeContainer, error) {
-	imageLayers := lo.Filter(imgMeta.Layers, func(layer workloadmeta.ContainerImageLayer, _ int) bool {
-		return layer.Digest != ""
-	})
-	// Path / DiffID alignment must be exact: these are what trivy looks up.
-	// imageLayers feeds the optional Digest annotation; tolerate the Docker
-	// fallback in layersFromDockerHistoryAndInspect that can emit more
-	// non-empty entries than RootFS.Layers.
-	if len(layerIDs) != len(layerPaths) || len(layerIDs) > len(imageLayers) {
-		return nil, fmt.Errorf("mismatch count for layer IDs, paths and image layers (ids=%d, paths=%d, layers=%d)",
-			len(layerIDs), len(layerPaths), len(imageLayers))
+// newFakeContainer wraps an already-paired LayerPath slice. Callers
+// (buildContainerdLayerPaths, buildDockerLayerPaths,
+// buildCRIOLayerPaths) are responsible for constructing each
+// {DiffID, Digest, Path} triple atomically; this constructor performs
+// no further validation, so a desync at this point would have been
+// introduced by the caller.
+func newFakeContainer(layers []ftypes.LayerPath, imgMeta *workloadmeta.ContainerImageMetadata) *fakeContainer {
+	return &fakeContainer{imgMeta: imgMeta, layers: layers}
+}
+
+// diffIDs returns the DiffIDs of c's layers in image-config (bottom-up) order.
+func (c *fakeContainer) diffIDs() []string {
+	out := make([]string, len(c.layers))
+	for i, l := range c.layers {
+		out[i] = l.DiffID
 	}
-
-	log.Debugf("create fake container with paths=%v", layerPaths)
-
-	layers := make([]ftypes.LayerPath, len(layerIDs))
-	for i, id := range layerIDs {
-		diffID, _ := v1.NewHash(id)
-		layers[i] = ftypes.LayerPath{
-			DiffID: diffID.String(),
-			Path:   layerPaths[i],
-			Digest: imageLayers[i].Digest,
-		}
-	}
-
-	return &fakeContainer{
-		layerIDs:   layerIDs,
-		imgMeta:    imgMeta,
-		layerPaths: layerPaths,
-		layers:     layers,
-	}, nil
+	return out
 }
 
 func (c *fakeContainer) LayerByDiffID(hash string) (ftypes.LayerPath, error) {

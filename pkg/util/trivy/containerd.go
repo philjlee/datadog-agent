@@ -20,15 +20,18 @@ import (
 	ftypes "github.com/aquasecurity/trivy/pkg/fanal/types"
 	"github.com/containerd/containerd"
 	"github.com/containerd/containerd/content"
+	"github.com/containerd/containerd/images"
 	"github.com/containerd/containerd/images/archive"
 	"github.com/containerd/containerd/mount"
 	"github.com/containerd/containerd/namespaces"
+	"github.com/containerd/containerd/snapshots"
 	refdocker "github.com/distribution/reference"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	dockerspec "github.com/moby/docker-image-spec/specs-go/v1"
 	dimage "github.com/moby/moby/api/types/image"
 	dclient "github.com/moby/moby/client"
 	"github.com/opencontainers/go-digest"
+	"github.com/opencontainers/image-spec/identity"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/samber/lo"
 
@@ -37,6 +40,12 @@ import (
 	cutil "github.com/DataDog/datadog-agent/pkg/util/containerd"
 	"github.com/DataDog/datadog-agent/pkg/util/log"
 )
+
+// errLayerChainMismatch fires when the snapshotter's parent chain for an
+// image's top chainID does not match the chain we computed from
+// rootfs.diff_ids. We refuse to scan rather than silently pair the wrong
+// path with each DiffID.
+var errLayerChainMismatch = errors.New("snapshotter chain does not match image config")
 
 // ContainerdCollector defines the conttainerd collector name
 const ContainerdCollector = "containerd"
@@ -237,7 +246,12 @@ func (c *Collector) ScanContainerdImageFromSnapshotter(ctx context.Context, imgM
 	}
 	imageID := imgMeta.ID
 
-	mounts, cleanLease, err := client.Mounts(ctx, expiration, imgMeta.Namespace, img)
+	// img.RootFS, images.Manifest and SnapshotService all read from the
+	// content store and snapshotter, which containerd indexes per
+	// namespace. The outer ctx may not yet carry one.
+	ctx = namespaces.WithNamespace(ctx, imgMeta.Namespace)
+
+	mounts, snapshotter, cleanLease, err := client.MountsWithSnapshotter(ctx, expiration, imgMeta.Namespace, img)
 	if err != nil {
 		return nil, fmt.Errorf("unable to get mounts for image %s, err: %w", imgMeta.ID, err)
 	}
@@ -247,24 +261,22 @@ func (c *Collector) ScanContainerdImageFromSnapshotter(ctx context.Context, imgM
 		}
 	}()
 
-	layers := extractLayersFromOverlayFSMounts(mounts)
-	if len(layers) == 0 {
-		return nil, fmt.Errorf("unable to extract layers from overlayfs mounts %+v for image %s", mounts, imgMeta.ID)
-	}
-
-	// RootFS.Layers is bottom-up; overlay mount syntax is top-down.
-	for i, j := 0, len(layers)-1; i < j; i, j = i+1, j-1 {
-		layers[i], layers[j] = layers[j], layers[i]
-	}
-
-	fakeContainer, err := newFakeContainer(layers, imgMeta, fanalImage.inspect.RootFS.Layers)
+	diffIDs, err := img.RootFS(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("unable to read diff_ids for image %s: %w", imgMeta.ID, err)
+	}
+	manifest, err := images.Manifest(ctx, img.ContentStore(), img.Target(), img.Platform())
+	if err != nil {
+		return nil, fmt.Errorf("unable to read manifest for image %s: %w", imgMeta.ID, err)
+	}
+	layers, err := containerdLayerPaths(ctx, client.RawClient().SnapshotService(snapshotter), img.Name(), diffIDs, manifest, mounts)
+	if err != nil {
+		return nil, fmt.Errorf("unable to pair layer paths for image %s: %w", imgMeta.ID, err)
 	}
 
-	report, err := c.scanOverlayFS(ctx, layers, &fakeContainerdContainer{
+	report, err := c.scanOverlayFS(ctx, lo.Map(layers, func(l ftypes.LayerPath, _ int) string { return l.Path }), &fakeContainerdContainer{
 		image:         fanalImage,
-		fakeContainer: fakeContainer,
+		fakeContainer: newFakeContainer(layers, imgMeta),
 	}, imgMeta, scanOptions)
 
 	return report, err
@@ -335,4 +347,99 @@ func extractLayersFromOverlayFSMounts(mounts []mount.Mount) []string {
 		}
 	}
 	return layers
+}
+
+// computeChainIDs returns the cumulative chainID chain for diffIDs in
+// image-config (bottom-up) order. out[i] is the ChainID after applying
+// diffIDs[0..i]. The input slice is left unmodified.
+func computeChainIDs(diffIDs []digest.Digest) []digest.Digest {
+	if len(diffIDs) == 0 {
+		return nil
+	}
+	out := make([]digest.Digest, len(diffIDs))
+	copy(out, diffIDs)
+	identity.ChainIDs(out)
+	return out
+}
+
+// snapshotterStat is the subset of snapshots.Snapshotter we depend on.
+// Defined here (rather than imported as the full interface) so unit
+// tests can stub it with a ~10-line fake instead of implementing the
+// whole snapshotter surface.
+type snapshotterStat interface {
+	Stat(ctx context.Context, key string) (snapshots.Info, error)
+}
+
+// verifyChainAgainstSnapshotter walks chainIDs from top to base via
+// SnapshotService.Stat and confirms each snapshot's Parent matches the
+// previous chainID in the chain (or is empty at the base). It exists to
+// catch a workloadmeta / OCI-config disagreement before we hand
+// misaligned LayerPaths to trivy.
+func verifyChainAgainstSnapshotter(ctx context.Context, s snapshotterStat, chainIDs []digest.Digest) error {
+	for i := len(chainIDs) - 1; i >= 0; i-- {
+		info, err := s.Stat(ctx, chainIDs[i].String())
+		if err != nil {
+			return fmt.Errorf("snapshotter stat for %s: %w", chainIDs[i], err)
+		}
+		var wantParent string
+		if i > 0 {
+			wantParent = chainIDs[i-1].String()
+		}
+		if info.Parent != wantParent {
+			return fmt.Errorf("%w: chainID %s has Parent=%q, expected %q",
+				errLayerChainMismatch, chainIDs[i], info.Parent, wantParent)
+		}
+	}
+	return nil
+}
+
+// containerdLayerPaths verifies the snapshotter's chainID chain against
+// the image config and returns one LayerPath per layer in image-config
+// (bottom-up) order. Callers pass already-resolved OCI inputs so this
+// function stays driver-agnostic and trivially testable; the real
+// caller reads them from a containerd.Image.
+//
+// Verification (chain walked top-to-base via snapshotterStat.Stat)
+// guards against a workloadmeta / OCI-config disagreement. Manifest
+// length is independent of diff_ids length by OCI spec; when they
+// diverge, Digest is left empty rather than risk a wrong value.
+func containerdLayerPaths(
+	ctx context.Context,
+	s snapshotterStat,
+	imgName string,
+	diffIDs []digest.Digest,
+	manifest ocispec.Manifest,
+	mounts []mount.Mount,
+) ([]ftypes.LayerPath, error) {
+	if len(diffIDs) == 0 {
+		return nil, fmt.Errorf("image %s has no diff_ids", imgName)
+	}
+	if err := verifyChainAgainstSnapshotter(ctx, s, computeChainIDs(diffIDs)); err != nil {
+		return nil, err
+	}
+
+	topDown := extractLayersFromOverlayFSMounts(mounts)
+	if len(topDown) != len(diffIDs) {
+		return nil, fmt.Errorf("%w: %d paths vs %d diff_ids", errLayerCountMismatch, len(topDown), len(diffIDs))
+	}
+
+	digestsAligned := len(manifest.Layers) == len(diffIDs)
+	if !digestsAligned {
+		log.Warnf("image %s: manifest has %d layers, diff_ids has %d; emitting SBOM without LayerDigest",
+			imgName, len(manifest.Layers), len(diffIDs))
+	}
+
+	out := make([]ftypes.LayerPath, len(diffIDs))
+	for i := range diffIDs {
+		lp := ftypes.LayerPath{
+			DiffID: diffIDs[i].String(),
+			// overlay lowerdir is top-down; flip to image-config bottom-up.
+			Path: topDown[len(topDown)-1-i],
+		}
+		if digestsAligned {
+			lp.Digest = manifest.Layers[i].Digest.String()
+		}
+		out[i] = lp
+	}
+	return out, nil
 }
