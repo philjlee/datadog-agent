@@ -753,13 +753,14 @@ func (x *ContainerImage) GetRepoDigest() string {
 }
 
 type ContainerImageLayer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MediaType     string                 `protobuf:"bytes,1,opt,name=mediaType,proto3" json:"mediaType,omitempty"`
-	Digest        string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
-	SizeBytes     int64                  `protobuf:"varint,3,opt,name=sizeBytes,proto3" json:"sizeBytes,omitempty"`
-	Urls          []string               `protobuf:"bytes,4,rep,name=urls,proto3" json:"urls,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	MediaType      string                 `protobuf:"bytes,1,opt,name=mediaType,proto3" json:"mediaType,omitempty"`
+	Digest         string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
+	SizeBytes      int64                  `protobuf:"varint,3,opt,name=sizeBytes,proto3" json:"sizeBytes,omitempty"`
+	Urls           []string               `protobuf:"bytes,4,rep,name=urls,proto3" json:"urls,omitempty"`
+	ManifestDigest string                 `protobuf:"bytes,5,opt,name=manifestDigest,proto3" json:"manifestDigest,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ContainerImageLayer) Reset() {
@@ -818,6 +819,13 @@ func (x *ContainerImageLayer) GetUrls() []string {
 		return x.Urls
 	}
 	return nil
+}
+
+func (x *ContainerImageLayer) GetManifestDigest() string {
+	if x != nil {
+		return x.ManifestDigest
+	}
+	return ""
 }
 
 type ContainerImageMetadata struct {
@@ -2573,12 +2581,13 @@ const file_datadog_workloadmeta_workloadmeta_proto_rawDesc = "" +
 	"\tshortName\x18\x04 \x01(\tR\tshortName\x12\x10\n" +
 	"\x03tag\x18\x05 \x01(\tR\x03tag\x12\x1f\n" +
 	"\vrepo_digest\x18\x06 \x01(\tR\n" +
-	"repoDigest\"}\n" +
+	"repoDigest\"\xa5\x01\n" +
 	"\x13ContainerImageLayer\x12\x1c\n" +
 	"\tmediaType\x18\x01 \x01(\tR\tmediaType\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n" +
 	"\tsizeBytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x12\n" +
-	"\x04urls\x18\x04 \x03(\tR\x04urls\"\x85\x04\n" +
+	"\x04urls\x18\x04 \x03(\tR\x04urls\x12&\n" +
+	"\x0emanifestDigest\x18\x05 \x01(\tR\x0emanifestDigest\"\x85\x04\n" +
 	"\x16ContainerImageMetadata\x12F\n" +
 	"\bentityId\x18\x01 \x01(\v2*.datadog.workloadmeta.WorkloadmetaEntityIdR\bentityId\x12@\n" +
 	"\n" +

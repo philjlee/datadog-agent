@@ -178,7 +178,7 @@ func parseImageInfo(info map[string]string, layerFilePath string, imgID string) 
 
 				// Create and append the layer with the matched history
 				layer := workloadmeta.ContainerImageLayer{
-					Digest:  layerDigest,
+					DiffID:  layerDigest,
 					History: historyEntry,
 				}
 
@@ -187,6 +187,7 @@ func parseImageInfo(info map[string]string, layerFilePath string, imgID string) 
 					imgInfo.size += int64(layerDetails[layerIndex].Size)
 					layer.SizeBytes = int64(layerDetails[layerIndex].Size)
 					layer.MediaType = layerDetails[layerIndex].MediaType
+					layer.ManifestDigest = layerDetails[layerIndex].Digest
 				}
 
 				imgInfo.layers = append(imgInfo.layers, layer)
@@ -294,8 +295,10 @@ func parseLayerInfo(rootPath string, imgID string) ([]layerInfo, error) {
 	return manifest.Layers, nil
 }
 
-// layerInfo holds the size and mediaType of each layer
+// layerInfo holds the digest, size, and mediaType of each layer as they
+// appear in the OCI manifest written by CRI-O.
 type layerInfo struct {
+	Digest    string `json:"digest"`
 	Size      int    `json:"size"`
 	MediaType string `json:"mediaType"`
 }

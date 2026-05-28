@@ -1539,13 +1539,24 @@ type ContainerImageMetadata struct {
 	SBOM         *CompressedSBOM
 }
 
-// ContainerImageLayer represents a layer of a container image
+// ContainerImageLayer represents a layer of a container image.
+//
+// DiffID is the digest of the layer's uncompressed rootfs tarball as it
+// appears in the image config's RootFS.diff_ids. trivy uses it as a
+// blob cache key, and the CRI-O runtime indexes overlayfs `diff`
+// directories by it.
+//
+// ManifestDigest is the digest of the layer blob as it appears in the
+// image's OCI manifest. It is left empty by collectors that cannot
+// retrieve it cheaply (today: docker, whose ImageInspect does not
+// surface per-layer manifest digests).
 type ContainerImageLayer struct {
-	MediaType string
-	Digest    string
-	SizeBytes int64
-	URLs      []string
-	History   *v1.History `proto:"ignore"`
+	MediaType      string
+	DiffID         string
+	SizeBytes      int64
+	URLs           []string
+	ManifestDigest string
+	History        *v1.History `proto:"ignore"`
 }
 
 // SBOM represents the Software Bill Of Materials (SBOM) of a container
@@ -1663,7 +1674,8 @@ func (layer ContainerImageLayer) String() string {
 	var sb strings.Builder
 
 	_, _ = fmt.Fprintln(&sb, "Media Type:", layer.MediaType)
-	_, _ = fmt.Fprintln(&sb, "Digest:", layer.Digest)
+	_, _ = fmt.Fprintln(&sb, "Diff ID:", layer.DiffID)
+	_, _ = fmt.Fprintln(&sb, "Manifest Digest:", layer.ManifestDigest)
 	_, _ = fmt.Fprintln(&sb, "Size in bytes:", layer.SizeBytes)
 	_, _ = fmt.Fprintln(&sb, "URLs:", layer.URLs)
 

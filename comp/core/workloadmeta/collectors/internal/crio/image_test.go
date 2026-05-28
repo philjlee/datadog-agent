@@ -10,6 +10,8 @@ package crio
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -157,7 +159,7 @@ func TestConvertImageToEvent(t *testing.T) {
 					Variant:      "v1",
 					Layers: []workloadmeta.ContainerImageLayer{
 						{
-							Digest: "sha256:layer1",
+							DiffID: "sha256:layer1",
 							History: &imgspecs.History{
 								Created:    parseTime("2023-01-01T00:00:00Z"),
 								CreatedBy:  "command1",
@@ -167,7 +169,7 @@ func TestConvertImageToEvent(t *testing.T) {
 							},
 						},
 						{
-							Digest: "sha256:layer2",
+							DiffID: "sha256:layer2",
 							History: &imgspecs.History{
 								Created:    parseTime("2023-01-02T00:00:00Z"),
 								CreatedBy:  "command2",
@@ -261,7 +263,8 @@ func TestConvertImageToEvent(t *testing.T) {
 			require.Equal(t, len(expectedImg.Layers), len(actualImg.Layers))
 			for i, expectedLayer := range expectedImg.Layers {
 				actualLayer := actualImg.Layers[i]
-				assert.Equal(t, expectedLayer.Digest, actualLayer.Digest)
+				assert.Equal(t, expectedLayer.DiffID, actualLayer.DiffID)
+				assert.Equal(t, expectedLayer.ManifestDigest, actualLayer.ManifestDigest)
 				if expectedLayer.History != nil && actualLayer.History != nil {
 					assert.Equal(t, expectedLayer.History.CreatedBy, actualLayer.History.CreatedBy)
 					assert.Equal(t, expectedLayer.History.Author, actualLayer.History.Author)
@@ -562,6 +565,7 @@ func TestParseImageInfo(t *testing.T) {
 	tests := []struct {
 		name     string
 		info     map[string]string
+		manifest string
 		expected imageInfo
 	}{
 		{
@@ -595,6 +599,12 @@ func TestParseImageInfo(t *testing.T) {
 					}
 				}`,
 			},
+			manifest: `{
+				"layers": [
+					{"digest": "sha256:manifest1", "size": 100, "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip"},
+					{"digest": "sha256:manifest2", "size": 200, "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip"}
+				]
+			}`,
 			expected: imageInfo{
 				os:      "linux",
 				arch:    "amd64",
@@ -605,7 +615,10 @@ func TestParseImageInfo(t *testing.T) {
 				},
 				layers: []workloadmeta.ContainerImageLayer{
 					{
-						Digest: "sha256:layer1",
+						MediaType:      "application/vnd.oci.image.layer.v1.tar+gzip",
+						DiffID:         "sha256:layer1",
+						ManifestDigest: "sha256:manifest1",
+						SizeBytes:      100,
 						History: &imgspecs.History{
 							Created:    parseTime("2023-01-01T00:00:00Z"),
 							CreatedBy:  "command1",
@@ -615,7 +628,10 @@ func TestParseImageInfo(t *testing.T) {
 						},
 					},
 					{
-						Digest: "sha256:layer2",
+						MediaType:      "application/vnd.oci.image.layer.v1.tar+gzip",
+						DiffID:         "sha256:layer2",
+						ManifestDigest: "sha256:manifest2",
+						SizeBytes:      200,
 						History: &imgspecs.History{
 							Created:    parseTime("2023-01-02T00:00:00Z"),
 							CreatedBy:  "command2",
@@ -647,7 +663,17 @@ func TestParseImageInfo(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := parseImageInfo(tt.info, "/tmp/test", "testimage")
+			rootPath := t.TempDir()
+			if tt.manifest != "" {
+				imgDir := filepath.Join(rootPath, "testimage")
+				if err := os.MkdirAll(imgDir, 0o755); err != nil {
+					t.Fatalf("mkdir: %v", err)
+				}
+				if err := os.WriteFile(filepath.Join(imgDir, "manifest"), []byte(tt.manifest), 0o644); err != nil {
+					t.Fatalf("write manifest: %v", err)
+				}
+			}
+			result := parseImageInfo(tt.info, rootPath, "testimage")
 
 			assert.Equal(t, tt.expected.os, result.os)
 			assert.Equal(t, tt.expected.arch, result.arch)
@@ -657,7 +683,10 @@ func TestParseImageInfo(t *testing.T) {
 			require.Equal(t, len(tt.expected.layers), len(result.layers))
 			for i, expectedLayer := range tt.expected.layers {
 				actualLayer := result.layers[i]
-				assert.Equal(t, expectedLayer.Digest, actualLayer.Digest)
+				assert.Equal(t, expectedLayer.DiffID, actualLayer.DiffID, "DiffID at index %d", i)
+				assert.Equal(t, expectedLayer.ManifestDigest, actualLayer.ManifestDigest, "ManifestDigest at index %d", i)
+				assert.Equal(t, expectedLayer.SizeBytes, actualLayer.SizeBytes, "SizeBytes at index %d", i)
+				assert.Equal(t, expectedLayer.MediaType, actualLayer.MediaType, "MediaType at index %d", i)
 				if expectedLayer.History != nil && actualLayer.History != nil {
 					assert.Equal(t, expectedLayer.History.CreatedBy, actualLayer.History.CreatedBy)
 					assert.Equal(t, expectedLayer.History.Author, actualLayer.History.Author)

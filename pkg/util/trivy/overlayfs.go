@@ -39,7 +39,7 @@ type fakeContainer struct {
 // to keep the i-th non-empty entry aligned with layerIDs[i].
 func newFakeContainer(layerPaths []string, imgMeta *workloadmeta.ContainerImageMetadata, layerIDs []string) (*fakeContainer, error) {
 	imageLayers := lo.Filter(imgMeta.Layers, func(layer workloadmeta.ContainerImageLayer, _ int) bool {
-		return layer.Digest != ""
+		return layer.DiffID != ""
 	})
 	// Path / DiffID alignment must be exact: these are what trivy looks up.
 	// imageLayers feeds the optional Digest annotation; tolerate the Docker
@@ -55,10 +55,18 @@ func newFakeContainer(layerPaths []string, imgMeta *workloadmeta.ContainerImageM
 	layers := make([]ftypes.LayerPath, len(layerIDs))
 	for i, id := range layerIDs {
 		diffID, _ := v1.NewHash(id)
+		// Prefer the real OCI manifest digest so the cache survives
+		// rebuilds that reuse a layer's diff. Fall back to the diff_id
+		// -- which trivy also accepts -- when the collector did not
+		// populate ManifestDigest (today: docker).
+		digest := imageLayers[i].ManifestDigest
+		if digest == "" {
+			digest = imageLayers[i].DiffID
+		}
 		layers[i] = ftypes.LayerPath{
 			DiffID: diffID.String(),
 			Path:   layerPaths[i],
-			Digest: imageLayers[i].Digest,
+			Digest: digest,
 		}
 	}
 

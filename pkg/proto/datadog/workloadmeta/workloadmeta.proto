@@ -64,6 +64,7 @@ message ContainerImageLayer {
   string digest = 2;
   int64 sizeBytes = 3;
   repeated string urls = 4;
+  string manifestDigest = 5;
 }
 
 message ContainerImageMetadata {

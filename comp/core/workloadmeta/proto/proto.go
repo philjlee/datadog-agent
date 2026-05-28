@@ -420,9 +420,12 @@ func protoContainerImageMetadataFromWorkloadmetaContainerImageMetadata(container
 	for _, layer := range containerImageMetadata.Layers {
 		protoLayers = append(protoLayers, &pb.ContainerImageLayer{
 			MediaType: layer.MediaType,
-			Digest:    layer.Digest,
-			SizeBytes: layer.SizeBytes,
-			Urls:      layer.URLs,
+			// pb field 2 is named "digest" for wire compatibility but
+			// has always carried a diff_id.
+			Digest:         layer.DiffID,
+			SizeBytes:      layer.SizeBytes,
+			Urls:           layer.URLs,
+			ManifestDigest: layer.ManifestDigest,
 		})
 	}
 
@@ -1268,10 +1271,11 @@ func toWorkloadmetaContainerImageMetadata(protoContainerImageMetadata *pb.Contai
 	var layers []workloadmeta.ContainerImageLayer
 	for _, protoLayer := range protoContainerImageMetadata.Layers {
 		layers = append(layers, workloadmeta.ContainerImageLayer{
-			MediaType: protoLayer.MediaType,
-			Digest:    protoLayer.Digest,
-			SizeBytes: protoLayer.SizeBytes,
-			URLs:      protoLayer.Urls,
+			MediaType:      protoLayer.MediaType,
+			DiffID:         protoLayer.Digest,
+			SizeBytes:      protoLayer.SizeBytes,
+			URLs:           protoLayer.Urls,
+			ManifestDigest: protoLayer.ManifestDigest,
 		})
 	}
 

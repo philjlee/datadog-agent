@@ -151,9 +151,10 @@ func TestGetLayersWithHistory(t *testing.T) {
 	layers := getLayersWithHistory(imageConfig, manifest)
 	assert.Equal(t, []workloadmeta.ContainerImageLayer{
 		{
-			MediaType: ocispec.MediaTypeImageLayer,
-			Digest:    digest.FromString("abc").String(),
-			SizeBytes: 1,
+			MediaType:      ocispec.MediaTypeImageLayer,
+			DiffID:         digest.FromString("abc").String(),
+			ManifestDigest: digest.FromString("foo").String(),
+			SizeBytes:      1,
 			History: &ocispec.History{
 				Comment:    "not-empty1",
 				EmptyLayer: false,
@@ -172,9 +173,10 @@ func TestGetLayersWithHistory(t *testing.T) {
 			},
 		},
 		{
-			MediaType: ocispec.MediaTypeImageLayer,
-			Digest:    digest.FromString("def").String(),
-			SizeBytes: 2,
+			MediaType:      ocispec.MediaTypeImageLayer,
+			DiffID:         digest.FromString("def").String(),
+			ManifestDigest: digest.FromString("bar").String(),
+			SizeBytes:      2,
 			History: &ocispec.History{
 				Comment:    "not-empty2",
 				EmptyLayer: false,
@@ -187,9 +189,10 @@ func TestGetLayersWithHistory(t *testing.T) {
 			},
 		},
 		{
-			MediaType: ocispec.MediaTypeImageLayer,
-			Digest:    digest.FromString("ghi").String(),
-			SizeBytes: 3,
+			MediaType:      ocispec.MediaTypeImageLayer,
+			DiffID:         digest.FromString("ghi").String(),
+			ManifestDigest: digest.FromString("baz").String(),
+			SizeBytes:      3,
 			History: &ocispec.History{
 				Comment:    "not-empty3",
 				EmptyLayer: false,
@@ -208,9 +211,10 @@ func TestGetLayersWithHistory(t *testing.T) {
 			},
 		},
 		{
-			MediaType: ocispec.MediaTypeImageLayer,
-			Digest:    digest.FromString("jkl").String(),
-			SizeBytes: 4,
+			MediaType:      ocispec.MediaTypeImageLayer,
+			DiffID:         digest.FromString("jkl").String(),
+			ManifestDigest: digest.FromString("bow").String(),
+			SizeBytes:      4,
 		},
 	}, layers)
 }
