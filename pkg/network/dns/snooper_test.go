@@ -335,6 +335,60 @@ func TestDNSOverCustomPort(t *testing.T) {
 	}, 3*time.Second, 10*time.Millisecond, "missing DNS data for key %+v", key)
 }
 
+// TestDNSExceedsMaxPorts verifies that configuring more DNS ports than the
+// BPF program supports (DNS_PORTS_MAX = 8) fails fast at startup with a
+// clear error, rather than silently truncating the list or producing a
+// partially-populated set of LOAD_CONSTANT slots.
+func TestDNSExceedsMaxPorts(t *testing.T) {
+	cfg := testConfig()
+	cfg.CollectDNSStats = true
+	cfg.CollectLocalDNS = true
+	cfg.DNSTimeout = 1 * time.Second
+	// 9 ports — one more than dnsPortsMax (= 8). Must trigger the bound check.
+	cfg.DNSMonitoringPortList = []int{53, 1053, 5053, 5353, 5355, 8053, 9053, 10053, 11053}
+
+	_, err := NewReverseDNS(cfg, nil)
+	require.Error(t, err, "expected an error when DNSMonitoringPortList exceeds dnsPortsMax")
+	assert.Contains(t, err.Error(), "exceeds the maximum", "error message should mention the maximum was exceeded")
+}
+
+// TestDNSOverEighthSlot verifies that a port assigned to the highest
+// LOAD_CONSTANT slot (slot index 7, with DNS_PORTS_MAX = 8) is matched by
+// the BPF scan. This guards against off-by-one bugs in the unrolled
+// is_dns_port() loop or in the Go-side ConstantEditor emission, which
+// would silently drop the last slot.
+func TestDNSOverEighthSlot(t *testing.T) {
+	cfg := testConfig()
+	cfg.CollectDNSStats = true
+	cfg.CollectLocalDNS = true
+	cfg.DNSTimeout = 1 * time.Second
+	// 8 ports, sorted ascending in the BPF program. Port 10053 ends up in
+	// slot index 7 (the last slot). Sending DNS traffic to that port must
+	// be captured.
+	cfg.DNSMonitoringPortList = []int{53, 1053, 5053, 5353, 5355, 8053, 9053, 10053}
+
+	rdns, err := NewReverseDNS(cfg, nil)
+	require.NoError(t, err)
+	err = rdns.Start()
+	require.NoError(t, err)
+	reverseDNS := rdns.(*dnsMonitor)
+	defer reverseDNS.Close()
+
+	statKeeper := reverseDNS.statKeeper
+	domains := []string{"golang.org"}
+	shutdown, port := newTestServerOnPort(t, localhost, "udp", 10053)
+	defer shutdown()
+
+	queryIP, queryPort, reps, err := testdns.SendDNSQueriesOnPort(domains, net.ParseIP(localhost), strconv.Itoa(int(port)), "udp")
+	require.NoError(t, err)
+	require.NotNil(t, reps[0])
+
+	key := getKey(queryIP, queryPort, localhost, syscall.IPPROTO_UDP)
+	require.Eventually(t, func() bool {
+		return statKeeper.Snapshot()[key] != nil
+	}, 3*time.Second, 10*time.Millisecond, "missing DNS data for port 10053 (slot index 7) — likely a regression in the unrolled is_dns_port scan or ConstantEditor emission")
+}
+
 func newTestServer(t *testing.T, ip string, protocol string) (func(), uint16) {
 	return newTestServerOnPort(t, ip, protocol, 0)
 }
