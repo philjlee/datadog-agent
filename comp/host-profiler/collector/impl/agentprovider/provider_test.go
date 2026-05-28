@@ -259,7 +259,7 @@ func TestProvider(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := loadConfig(t, filepath.Join("td", tt.agentConfig))
+			cfg := loadConfig(t, filepath.Join("testdata", tt.agentConfig))
 			provider := newProvider(cfg, testCollectorParams{})(confmap.ProviderSettings{})
 
 			retrieved, err := provider.Retrieve(context.Background(), "dd:", nil)
@@ -280,7 +280,7 @@ func TestProvider(t *testing.T) {
 			require.NoError(t, err, "OTEL config validation failed")
 
 			if *updateGolden {
-				path := filepath.Join("td", tt.expectedOTel)
+				path := filepath.Join("testdata", tt.expectedOTel)
 				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
 				data, err := yaml.Marshal(actual.ToStringMap())
 				require.NoError(t, err)
@@ -288,7 +288,7 @@ func TestProvider(t *testing.T) {
 				return
 			}
 
-			expectedData, err := os.ReadFile(filepath.Join("td", tt.expectedOTel))
+			expectedData, err := os.ReadFile(filepath.Join("testdata", tt.expectedOTel))
 			require.NoError(t, err)
 			expectedRetrieved, err := confmap.NewRetrievedFromYAML(expectedData)
 			require.NoError(t, err)
@@ -303,7 +303,7 @@ func TestProvider(t *testing.T) {
 // TestProviderMultipleEndpoints tests the multiple-endpoints case with structure validation
 // instead of golden file comparison due to non-deterministic map iteration order
 func TestProviderMultipleEndpoints(t *testing.T) {
-	cfg := loadConfig(t, filepath.Join("td", "provider/multiple-endpoints/agent.yaml"))
+	cfg := loadConfig(t, filepath.Join("testdata", "provider/multiple-endpoints/agent.yaml"))
 	provider := newProvider(cfg, testCollectorParams{})(confmap.ProviderSettings{})
 
 	retrieved, err := provider.Retrieve(context.Background(), "dd:", nil)
