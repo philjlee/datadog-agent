@@ -113,11 +113,6 @@ func TestSCPCommand(t *testing.T) {
 			fmt.Fprint(stdout, "\x01permission denied")
 			stdin.Read(make([]byte, 100))
 			return 1
-		case "scp -t /tmp/hang.txt":
-			fmt.Fprint(stdout, "\x01sending feedback but never closing the stream")
-			for { // do nothing, forever.
-				time.Sleep(time.Second)
-			}
 		case "scp -t /tmp/feedback.txt":
 			fmt.Fprint(stdout, "\x00\x00returning feedback")
 			// wait for the other end to write some data so we don't close stdin early
@@ -140,13 +135,6 @@ func TestSCPCommand(t *testing.T) {
 			Filepath:      "/tmp/foo.txt",
 		},
 		expected: "",
-	}, {
-		name: "command_that_hangs",
-		cmd: &profile.SCPCommand{
-			RemoteCommand: "scp",
-			Filepath:      "/tmp/hang.txt",
-		},
-		expectErr: "sending feedback but never closing the stream",
 	}, {
 		name: "failing_command",
 		cmd: &profile.SCPCommand{
@@ -190,5 +178,21 @@ func TestSCPCommand(t *testing.T) {
 			}
 		})
 	}
+}
 
+func TestSCPCommand_Timeout(t *testing.T) {
+	srv := StartFakeSSHServerWithFunc(t, func(_ string, _ io.Reader, stdout, _ io.Writer) (returnCode uint32) {
+		io.WriteString(stdout, "\x01some random data but it never closes")
+		time.Sleep(time.Second * 10)
+		return 0
+	})
+	client := MustConnect(t, srv)
+	session := mustSession(t, client)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Microsecond)
+	defer cancel()
+	_, err := ExecuteSCP(ctx, session, &profile.SCPCommand{
+		RemoteCommand: "scp",
+		Filepath:      "/ignored.txt",
+	}, "this is the data")
+	assert.ErrorContains(t, err, "context deadline exceeded")
 }
