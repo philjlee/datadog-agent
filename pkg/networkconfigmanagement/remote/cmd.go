@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 
@@ -56,7 +57,7 @@ func ExecuteSCP(ctx context.Context, conn Connector, cmd *profile.SCPCommand, da
 	}
 	defer session.Close()
 
-	cmdStr := fmt.Sprintf("%s -t %s", cmd.RemoteCommand, cmd.Filepath)
+	cmdStr := fmt.Sprintf("%s -t '%s'", cmd.RemoteCommand, strings.ReplaceAll(cmd.Filepath, "'", "'\"'\"'"))
 	ch := make(chan result)
 	go func() {
 		response, err := executeSCP(session, cmdStr, filepath.Base(cmd.Filepath), data)
