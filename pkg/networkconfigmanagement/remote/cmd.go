@@ -42,12 +42,25 @@ func ExecuteCommand(ctx context.Context, session *ssh.Session, cmd *profile.Comm
 // ExecuteSCP executes an SCP command, sending the given data over SSH.
 func ExecuteSCP(ctx context.Context, session *ssh.Session, cmd *profile.SCPCommand, data string) (string, error) {
 	cmdStr := fmt.Sprintf("%s -t %s", cmd.RemoteCommand, cmd.Filepath)
-	result, err := executeSCP(ctx, session, cmdStr, filepath.Base(cmd.Filepath), data)
+	ch := make(chan result)
+	go func() {
+		response, err := executeSCP(session, cmdStr, filepath.Base(cmd.Filepath), data)
+		ch <- result{response, err}
+	}()
+	var response string
+	var err error
+	select {
+	case result := <-ch:
+		response = result.message
+		err = result.err
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
 	if err != nil {
 		return "", fmt.Errorf("scp command %q failed: %w", cmdStr, err)
 	}
-	if err := cmd.Validator.Validate(result); err != nil {
-		return result, fmt.Errorf("scp command %q bad output: %w", cmdStr, err)
+	if err := cmd.Validator.Validate(response); err != nil {
+		return response, fmt.Errorf("scp command %q bad output: %w", cmdStr, err)
 	}
-	return result, nil
+	return response, nil
 }
