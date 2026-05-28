@@ -10,7 +10,12 @@ load("@rules_go//extras:gomock.bzl", "gomock")
 def _strip_sandbox_path_impl(ctx):
     ctx.actions.expand_template(
         output = ctx.outputs.out,
-        substitutions = {"{}/gopath/src/{}/".format(ctx.file.raw.dirname, ctx.attr.prefix): ""},
+        substitutions = {
+            "{}/gopath/src/{}/".format(ctx.file.raw.dirname, ctx.attr.prefix): "",
+            # Inject //go:build test after the "// Source:" header line so mocks are excluded from prod binaries.
+            # The blank line before "// Package" is the reliable anchor since the Source path varies.
+            "\n\n// Package ": "\n\n//go:build test\n\n// Package ",
+        },
         template = ctx.file.raw,
     )
 
