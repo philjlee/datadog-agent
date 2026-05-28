@@ -2733,9 +2733,8 @@ properties:
         default: false
   fleet_policies_dir:
     node_type: setting
-    tags:
-    - TODO:fix-no-default
-    - TODO:fix-missing-type
+    type: string
+    default: ''
   go_core_dump:
     node_type: setting
     type: boolean
