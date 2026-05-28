@@ -17,19 +17,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/ssh"
 
 	"github.com/DataDog/datadog-agent/pkg/networkconfigmanagement/profile"
 )
-
-func mustSession(t *testing.T, client *ssh.Client) *ssh.Session {
-	session, err := client.NewSession()
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		session.Close()
-	})
-	return session
-}
 
 func TestCommand(t *testing.T) {
 	srv := StartFakeSSHServer(t, map[string]FakeResponse{
@@ -89,8 +79,7 @@ func TestCommand(t *testing.T) {
 		expectErr: true,
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
-			session := mustSession(t, client)
-			result, err := ExecuteCommand(context.Background(), session, tc.cmd)
+			result, err := ExecuteCommand(context.Background(), client, tc.cmd)
 			if tc.expectErr {
 				assert.Error(t, err)
 			} else {
@@ -168,8 +157,7 @@ func TestSCPCommand(t *testing.T) {
 		expectErr: "feedback",
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
-			session := mustSession(t, client)
-			response, err := ExecuteSCP(context.Background(), session, tc.cmd, "this is the data")
+			response, err := ExecuteSCP(context.Background(), client, tc.cmd, "this is the data")
 			if tc.expectErr != "" {
 				assert.ErrorContains(t, err, tc.expectErr)
 			} else {
@@ -187,10 +175,9 @@ func TestSCPCommand_Timeout(t *testing.T) {
 		return 0
 	})
 	client := MustConnect(t, srv)
-	session := mustSession(t, client)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Microsecond)
 	defer cancel()
-	_, err := ExecuteSCP(ctx, session, &profile.SCPCommand{
+	_, err := ExecuteSCP(ctx, client, &profile.SCPCommand{
 		RemoteCommand: "scp",
 		Filepath:      "/ignored.txt",
 	}, "this is the data")

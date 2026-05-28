@@ -20,9 +20,18 @@ type result struct {
 	err     error
 }
 
+type Connector interface {
+	NewSession() (*ssh.Session, error)
+}
+
 // Execute runs a command and validates the output with its validation rules.
 // The validation runs on the combined stdout and stderr of the command.
-func ExecuteCommand(ctx context.Context, session *ssh.Session, cmd *profile.Command) (string, error) {
+func ExecuteCommand(ctx context.Context, conn Connector, cmd *profile.Command) (string, error) {
+	session, err := conn.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer session.Close()
 	ch := make(chan result, 1)
 	go func() {
 		output, err := session.CombinedOutput(cmd.Command)
@@ -40,7 +49,13 @@ func ExecuteCommand(ctx context.Context, session *ssh.Session, cmd *profile.Comm
 }
 
 // ExecuteSCP executes an SCP command, sending the given data over SSH.
-func ExecuteSCP(ctx context.Context, session *ssh.Session, cmd *profile.SCPCommand, data string) (string, error) {
+func ExecuteSCP(ctx context.Context, conn Connector, cmd *profile.SCPCommand, data string) (string, error) {
+	session, err := conn.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer session.Close()
+
 	cmdStr := fmt.Sprintf("%s -t %s", cmd.RemoteCommand, cmd.Filepath)
 	ch := make(chan result)
 	go func() {
@@ -48,7 +63,6 @@ func ExecuteSCP(ctx context.Context, session *ssh.Session, cmd *profile.SCPComma
 		ch <- result{response, err}
 	}()
 	var response string
-	var err error
 	select {
 	case result := <-ch:
 		response = result.message
