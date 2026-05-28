@@ -38,7 +38,7 @@ func TestInstallAgentLogTap(t *testing.T) {
 	t.Cleanup(func() { pkglog.SetLogObserver(nil) })
 
 	h := &captureHandle{}
-	installAgentLogTap(h, 1.0, 1.0, 1.0) // all rates = 1.0 → forward everything
+	installAgentLogTap(h, 1.0, 1.0, 1.0, 1.0) // all rates = 1.0 → forward everything
 
 	simulateLogEmit(pkglog.InfoLvl, "test info message")
 	simulateLogEmit(pkglog.WarnLvl, "test warn message")
@@ -66,8 +66,8 @@ func TestInstallAgentLogTapSampling(t *testing.T) {
 	t.Cleanup(func() { pkglog.SetLogObserver(nil) })
 
 	h := &captureHandle{}
-	// Only forward WARN+ and 50% of INFO; block all DEBUG/TRACE
-	installAgentLogTap(h, 0.5, 0.0, 0.0)
+	// Forward all WARN+, 50% of INFO; block all DEBUG/TRACE
+	installAgentLogTap(h, 1.0, 0.5, 0.0, 0.0)
 
 	// Emit 1000 INFO lines — roughly 500 should pass
 	for i := 0; i < 1000; i++ {

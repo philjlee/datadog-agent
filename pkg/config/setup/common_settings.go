@@ -2074,20 +2074,34 @@ func anomalyDetection(config pkgconfigmodel.Setup) {
 	// Master switch. When false the entire anomaly detection subsystem is a no-op.
 	config.BindEnvAndSetDefault("anomaly_detection.enabled", false)
 
-	// Log ingestion gate. When false, container/journald logs are not routed
-	// into the anomaly detection pipeline (recording is unaffected).
+	// Log ingestion gate. When false, all log sources (container, kubelet, internal)
+	// are not routed into the anomaly detection pipeline (recording is unaffected).
 	config.BindEnvAndSetDefault("anomaly_detection.logs.enabled", true)
+
+	// Internal agent log tap. Sampling rates are in [0.0, 1.0]; warn+ are always
+	// forwarded at sample_rate_warn (default 1.0).
+	config.BindEnvAndSetDefault("anomaly_detection.logs.internal.enabled", true)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.internal.sample_rate_warn", 1.0)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.internal.sample_rate_info", 0.2)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.internal.sample_rate_debug", 0.05)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.internal.sample_rate_trace", 0.0)
+
+	// Kubelet journald log sampling. Rates are in [0.0, 1.0].
+	config.BindEnvAndSetDefault("anomaly_detection.logs.kubelet.enabled", true)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.kubelet.sample_rate_warn", 1.0)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.kubelet.sample_rate_info", 1.0)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.kubelet.sample_rate_debug", 1.0)
+
+	// Container log sampling. Rates are in [0.0, 1.0].
+	config.BindEnvAndSetDefault("anomaly_detection.logs.containers.enabled", true)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.containers.sample_rate_warn", 1.0)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.containers.sample_rate_info", 1.0)
+	config.BindEnvAndSetDefault("anomaly_detection.logs.containers.sample_rate_debug", 1.0)
 
 	// Metrics ingestion gate. When false, externally-ingested metrics
 	// (DogStatsD, check samplers) are dropped at the handle factory.
 	// Log-derived virtual metrics are unaffected.
 	config.BindEnvAndSetDefault("anomaly_detection.metrics.enabled", true)
-
-	// Agent-internal log sampling. Warn+ are never sampled.
-	config.BindEnvAndSetDefault("anomaly_detection.agent_logs.enabled", true)
-	config.BindEnvAndSetDefault("anomaly_detection.agent_logs.sample_rate_info", 0.2)
-	config.BindEnvAndSetDefault("anomaly_detection.agent_logs.sample_rate_debug", 0.05)
-	config.BindEnvAndSetDefault("anomaly_detection.agent_logs.sample_rate_trace", 0.0)
 
 	// Anomaly event reporting. Keep false during evaluation / shadow mode.
 	config.BindEnvAndSetDefault("anomaly_detection.reporting.enabled", false)
@@ -2105,8 +2119,11 @@ func anomalyDetection(config pkgconfigmodel.Setup) {
 
 	// Detector/correlator/extractor toggles. Defaults match componentCatalog.defaultEnabled.
 	config.BindEnvAndSetDefault("anomaly_detection.detectors.log_metrics_extractor.enabled", true)
+	config.BindEnvAndSetDefault("anomaly_detection.detectors.log_metrics_extractor.min_severity", "warn")
 	config.BindEnvAndSetDefault("anomaly_detection.detectors.connection_error_extractor.enabled", false)
+	config.BindEnvAndSetDefault("anomaly_detection.detectors.connection_error_extractor.min_severity", "warn")
 	config.BindEnvAndSetDefault("anomaly_detection.detectors.log_pattern_extractor.enabled", true)
+	config.BindEnvAndSetDefault("anomaly_detection.detectors.log_pattern_extractor.min_severity", "warn")
 	config.BindEnvAndSetDefault("anomaly_detection.detectors.cusum.enabled", false)
 	config.BindEnvAndSetDefault("anomaly_detection.detectors.bocpd.enabled", true)
 	config.BindEnvAndSetDefault("anomaly_detection.detectors.rrcf.enabled", true)

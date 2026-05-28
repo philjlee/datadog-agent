@@ -16,6 +16,11 @@ import (
 
 // LogMetricsExtractorConfig holds configuration for the LogMetricsExtractor.
 type LogMetricsExtractorConfig struct {
+	// MinSeverity is the minimum log severity for a log to be processed.
+	// Logs below this level are skipped. Valid values: trace, debug, info, warn,
+	// error, critical. Default: "warn".
+	MinSeverity string
+
 	// MaxEvalBytes caps how many bytes we evaluate for unstructured signature generation (0 = no cap).
 	MaxEvalBytes int
 
@@ -28,12 +33,22 @@ type LogMetricsExtractorConfig struct {
 // DefaultLogMetricsExtractorConfig returns a LogMetricsExtractorConfig with default values.
 func DefaultLogMetricsExtractorConfig() LogMetricsExtractorConfig {
 	return LogMetricsExtractorConfig{
+		MinSeverity:  "warn",
 		MaxEvalBytes: 4096,
 		ExcludeFields: map[string]struct{}{
 			"timestamp": {}, "ts": {}, "time": {},
 			"pid": {}, "ppid": {}, "uid": {}, "gid": {},
 		},
 	}
+}
+
+// readLogMetricsExtractorConfig reads LogMetricsExtractor settings from the agent config.
+func readLogMetricsExtractorConfig(reader ConfigReader, prefix string) any {
+	cfg := DefaultLogMetricsExtractorConfig()
+	if key := prefix + "min_severity"; reader.IsConfigured(key) {
+		cfg.MinSeverity = reader.GetString(key)
+	}
+	return cfg
 }
 
 // LogMetricsExtractorName is the canonical name for the log metrics extractor.
@@ -56,6 +71,9 @@ func NewLogMetricsExtractor(config LogMetricsExtractorConfig) *LogMetricsExtract
 func (a *LogMetricsExtractor) Name() string { return LogMetricsExtractorName }
 
 func (a *LogMetricsExtractor) ProcessLog(log observer.LogView) observer.LogMetricsExtractorOutput {
+	if !meetsMinSeverity(log.GetStatus(), a.config.MinSeverity) {
+		return observer.LogMetricsExtractorOutput{}
+	}
 	content := log.GetContent()
 	tags := log.Tags()
 

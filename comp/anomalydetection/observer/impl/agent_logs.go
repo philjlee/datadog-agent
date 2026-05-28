@@ -16,16 +16,16 @@ import (
 )
 
 // installAgentLogTap registers a pkg/util/log observer that forwards agent-internal
-// log lines into the observer pipeline.  WARN/ERROR/CRITICAL are always forwarded;
-// INFO/DEBUG/TRACE are sampled at the provided rates (0.0–1.0).
-func installAgentLogTap(handle observerdef.Handle, sampleInfo, sampleDebug, sampleTrace float64) {
+// log lines into the observer pipeline. Each severity level is sampled at the
+// provided rate (0.0–1.0); a rate of 1.0 forwards every message.
+func installAgentLogTap(handle observerdef.Handle, sampleWarn, sampleInfo, sampleDebug, sampleTrace float64) {
 	baseTags := []string{"source:datadog-agent"}
 
-	var infoN, debugN, traceN uint64
+	var warnN, infoN, debugN, traceN uint64
 	shouldSample := func(level pkglog.LogLevel) bool {
 		switch level {
 		case pkglog.WarnLvl, pkglog.ErrorLvl, pkglog.CriticalLvl:
-			return true
+			return samplePass(sampleWarn, atomic.AddUint64(&warnN, 1))
 		case pkglog.InfoLvl:
 			return samplePass(sampleInfo, atomic.AddUint64(&infoN, 1))
 		case pkglog.DebugLvl:

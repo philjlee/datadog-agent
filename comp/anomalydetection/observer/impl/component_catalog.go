@@ -112,14 +112,16 @@ func defaultCatalog() *componentCatalog {
 				defaultConfig:  DefaultLogMetricsExtractorConfig(),
 				factory:        func(cfg any) any { return NewLogMetricsExtractor(cfg.(LogMetricsExtractorConfig)) },
 				defaultEnabled: true,
+				readConfig:     readLogMetricsExtractorConfig,
 			},
 			{
 				name:           "connection_error_extractor",
 				displayName:    "Connection Error Extractor",
 				kind:           componentExtractor,
 				defaultConfig:  DefaultConnectionErrorExtractorConfig(),
-				factory:        func(any) any { return &ConnectionErrorExtractor{} },
+				factory:        func(cfg any) any { return &ConnectionErrorExtractor{config: cfg.(ConnectionErrorExtractorConfig)} },
 				defaultEnabled: false,
+				readConfig:     readConnectionErrorExtractorConfig,
 			},
 			{
 				name:           "log_pattern_extractor",
@@ -128,6 +130,7 @@ func defaultCatalog() *componentCatalog {
 				defaultConfig:  DefaultLogPatternExtractorConfig(),
 				factory:        func(cfg any) any { return NewLogPatternExtractor(cfg.(LogPatternExtractorConfig)) },
 				defaultEnabled: true,
+				readConfig:     readLogPatternExtractorConfig,
 				parseJSON: func(defaults any, raw []byte) (any, error) {
 					cfg := defaults.(LogPatternExtractorConfig)
 					if err := json.Unmarshal(raw, &cfg); err != nil {

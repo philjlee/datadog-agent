@@ -6,7 +6,6 @@
 package observerimpl
 
 import (
-	"strings"
 	"time"
 
 	observerdef "github.com/DataDog/datadog-agent/comp/anomalydetection/observer/def"
@@ -27,6 +26,10 @@ const defaultGarbageCollectionInterval = 1 * time.Hour
 
 // LogPatternExtractorConfig holds hyperparameters for the log pattern extractor.
 type LogPatternExtractorConfig struct {
+	// MinSeverity is the minimum log severity for a log to be pattern-clustered.
+	// Logs below this level are skipped. Valid values: trace, debug, info, warn,
+	// error, critical. Default: "warn".
+	MinSeverity string `json:"min_severity,omitempty"`
 	// This will disable all optimizations like MinClusterSizeBeforeEmit, ClusterTimeToLiveSec, etc.
 	DisableOptimizations bool `json:"disable_optimizations,omitempty"`
 	// MinClusterSizeBeforeEmit is the minimum number of logs matching a pattern
@@ -66,6 +69,7 @@ func DefaultLogPatternExtractorConfig() LogPatternExtractorConfig {
 	parseHexDump := true
 
 	return LogPatternExtractorConfig{
+		MinSeverity:                  "warn",
 		MinClusterSizeBeforeEmit:     5,
 		ClusterTimeToLiveSec:         int64(defaultClusterTimeToLive.Seconds()),
 		GarbageCollectionIntervalSec: int64(defaultGarbageCollectionInterval.Seconds()),
@@ -76,6 +80,15 @@ func DefaultLogPatternExtractorConfig() LogPatternExtractorConfig {
 		MaxPatternsPerGroup:          1024,
 		MaxTagGroups:                 256,
 	}
+}
+
+// readLogPatternExtractorConfig reads LogPatternExtractor settings from the agent config.
+func readLogPatternExtractorConfig(reader ConfigReader, prefix string) any {
+	cfg := DefaultLogPatternExtractorConfig()
+	if key := prefix + "min_severity"; reader.IsConfigured(key) {
+		cfg.MinSeverity = reader.GetString(key)
+	}
+	return cfg
 }
 
 func (c *LogPatternExtractorConfig) RefreshConfig() {
@@ -170,17 +183,6 @@ func (e *LogPatternExtractor) Reset() {
 	e.NextGarbageCollectionTime = 0
 }
 
-// logSeverityIsWarnPlus returns true when the log should be clustered: warning
-func logSeverityIsWarnPlus(log observerdef.LogView) bool {
-	status := strings.ToLower(strings.TrimSpace(log.GetStatus()))
-	switch status {
-	case "warn", "warning", "error", "critical", "fatal", "alert", "emergency":
-		return true
-	default:
-		return false
-	}
-}
-
 // ProcessLog clusters the log message and emits a count metric for its pattern.
 func (e *LogPatternExtractor) ProcessLog(log observerdef.LogView) observerdef.LogMetricsExtractorOutput {
 	logUnixSec := log.GetTimestampUnixMilli() / 1000
@@ -196,7 +198,7 @@ func (e *LogPatternExtractor) ProcessLog(log observerdef.LogView) observerdef.Lo
 		// We count active patterns so we remove them
 		telemetry = append(telemetry, newTelemetryCounter([]string{"detector:" + e.Name()}, telemetryLogPatternExtractorPatternCount, -float64(gc.clustersEvicted), logUnixSec))
 	}
-	if !logSeverityIsWarnPlus(log) {
+	if !meetsMinSeverity(log.GetStatus(), e.config.MinSeverity) {
 		return result
 	}
 	message := log.GetContent()

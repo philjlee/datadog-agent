@@ -22,16 +22,34 @@ var connectionErrorPatterns = []string{
 }
 
 // ConnectionErrorExtractorConfig holds configuration for the ConnectionErrorExtractor.
-type ConnectionErrorExtractorConfig struct{}
+type ConnectionErrorExtractorConfig struct {
+	// MinSeverity is the minimum log severity for a log to be scanned for
+	// connection-error patterns. Logs below this level are skipped. Valid values:
+	// trace, debug, info, warn, error, critical. Default: "warn".
+	MinSeverity string
+}
 
 // DefaultConnectionErrorExtractorConfig returns a ConnectionErrorExtractorConfig with default values.
 func DefaultConnectionErrorExtractorConfig() ConnectionErrorExtractorConfig {
-	return ConnectionErrorExtractorConfig{}
+	return ConnectionErrorExtractorConfig{
+		MinSeverity: "warn",
+	}
+}
+
+// readConnectionErrorExtractorConfig reads ConnectionErrorExtractor settings from the agent config.
+func readConnectionErrorExtractorConfig(reader ConfigReader, prefix string) any {
+	cfg := DefaultConnectionErrorExtractorConfig()
+	if key := prefix + "min_severity"; reader.IsConfigured(key) {
+		cfg.MinSeverity = reader.GetString(key)
+	}
+	return cfg
 }
 
 // ConnectionErrorExtractor detects connection errors in logs and emits a
 // connection.errors metric with inline MetricContext for anomaly enrichment.
-type ConnectionErrorExtractor struct{}
+type ConnectionErrorExtractor struct {
+	config ConnectionErrorExtractorConfig
+}
 
 // Name returns the detector name.
 func (c *ConnectionErrorExtractor) Name() string {
@@ -41,6 +59,9 @@ func (c *ConnectionErrorExtractor) Name() string {
 // ProcessLog checks if a log contains connection error patterns and returns a metric if so.
 // Anomaly detection is handled by metrics detection on the count aggregation of the emitted metric.
 func (c *ConnectionErrorExtractor) ProcessLog(log observer.LogView) observer.LogMetricsExtractorOutput {
+	if !meetsMinSeverity(log.GetStatus(), c.config.MinSeverity) {
+		return observer.LogMetricsExtractorOutput{}
+	}
 	content := strings.ToLower(log.GetContent())
 	tags := log.Tags()
 
