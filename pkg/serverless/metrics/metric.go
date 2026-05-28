@@ -7,111 +7,116 @@
 package metrics
 
 import (
-	"runtime"
+	"context"
 	"time"
 
-	tagger "github.com/DataDog/datadog-agent/comp/core/tagger/def"
-	dogstatsdServer "github.com/DataDog/datadog-agent/comp/dogstatsd/server/impl"
 	"github.com/DataDog/datadog-agent/pkg/aggregator"
-	"github.com/DataDog/datadog-agent/pkg/config/model"
-	pkgconfigsetup "github.com/DataDog/datadog-agent/pkg/config/setup"
-	"github.com/DataDog/datadog-agent/pkg/config/utils"
 	"github.com/DataDog/datadog-agent/pkg/metrics"
 	"github.com/DataDog/datadog-agent/pkg/util/log"
 )
 
-// ServerlessMetricAgent represents the DogStatsD server and the aggregator
+// Tags bundles the three tag sets the ServerlessMetricAgent applies, one per
+// Add*Metric helper. Each slice is in DogStatsD wire format: one
+// `"key:value"` string per dimension. Any field may be nil if the caller
+// doesn't intend to emit that kind of metric.
+type Tags struct {
+	Metric              []string // applied by AddLegacyEnhancedMetric
+	EnhancedMetric      []string // applied by AddEnhancedMetric
+	EnhancedUsageMetric []string // applied by AddEnhancedUsageMetric (includes high-cardinality instance tag)
+}
+
+// ServerlessMetricAgent submits serverless metric samples to the Fx-provided
+// demultiplexer using the tag sets supplied at construction. Lifecycle is
+// owned by Fx.
 type ServerlessMetricAgent struct {
-	dogStatsDServer         dogstatsdServer.ServerlessDogstatsd
-	enhancedMetricTags      []string
-	enhancedUsageMetricTags []string // selected tags to be used for enhanced usage metrics, including a high cardinality instance tag
-	tags                    []string
-	Tagger                  tagger.Component
-	Demux                   aggregator.Demultiplexer
-
-	SketchesBucketOffset time.Duration
+	Demux aggregator.Demultiplexer
+	tags  Tags
 }
 
-// MetricConfig abstacts the config package
-type MetricConfig struct {
+// New constructs a ServerlessMetricAgent.
+func New(demux aggregator.Demultiplexer, tags Tags) *ServerlessMetricAgent {
+	return &ServerlessMetricAgent{Demux: demux, tags: tags}
 }
 
-// MetricDogStatsD abstracts the DogStatsD package
-type MetricDogStatsD struct {
-}
-
-// MultipleEndpointConfig abstracts the config package
-type MultipleEndpointConfig interface {
-	GetMultipleEndpoints() (utils.EndpointDescriptorSet, error)
-}
-
-// DogStatsDFactory allows create a new DogStatsD server
-type DogStatsDFactory interface {
-	NewServer(demux aggregator.Demultiplexer, extraTags []string) (dogstatsdServer.ServerlessDogstatsd, error)
-}
-
-// GetMultipleEndpoints returns the api keys per domain specified in the main agent config
-func (m *MetricConfig) GetMultipleEndpoints() (utils.EndpointDescriptorSet, error) {
-	return utils.GetMultipleEndpoints(pkgconfigsetup.Datadog())
-}
-
-// NewServer returns a running DogStatsD server
-func (m *MetricDogStatsD) NewServer(demux aggregator.Demultiplexer, extraTags []string) (dogstatsdServer.ServerlessDogstatsd, error) {
-	return dogstatsdServer.NewServerlessServer(demux, extraTags)
-}
-
-// Start starts the DogStatsD agent
-func (c *ServerlessMetricAgent) Start(forwarderTimeout time.Duration, multipleEndpointConfig MultipleEndpointConfig, dogstatFactory DogStatsDFactory, shouldForceFlushAllOnForceFlushToSerializer bool, extraTags []string, enhancedMetricTags []string, enhancedUsageMetricTags []string) {
-	// prevents any UDP packets from being stuck in the buffer and not parsed
-	// by setting this option to 1ms, all packets received will directly be sent to the parser
-	pkgconfigsetup.Datadog().Set("dogstatsd_packet_buffer_flush_timeout", 1*time.Millisecond, model.SourceAgentRuntime)
-
-	demux, err := buildDemultiplexer(multipleEndpointConfig, forwarderTimeout, c.Tagger, shouldForceFlushAllOnForceFlushToSerializer)
-	if err != nil {
-		log.Errorf("Unable to start the Demultiplexer: %s", err)
+// Stop waits for the demultiplexer to drain any samples enqueued via
+// Add*Metric so they aren't lost when the surrounding Fx OnStop hook
+// subsequently invokes AgentDemultiplexer.Stop. Mirrors
+// serverlessTraceAgent.Stop's WaitForStopped call. No-op when the agent
+// or its demultiplexer is nil, or the demultiplexer does not expose
+// WaitForPendingSamples. The interface assertion (rather than a
+// concrete *aggregator.AgentDemultiplexer assertion) is required because
+// Fx provides a wrapper struct embedding *AgentDemultiplexer; embedded
+// method promotion lets the wrapper satisfy this interface.
+func (c *ServerlessMetricAgent) Stop(ctx context.Context) error {
+	if c == nil || c.Demux == nil {
+		return nil
 	}
+	waiter, ok := c.Demux.(interface {
+		WaitForPendingSamples(context.Context) error
+	})
+	if !ok {
+		log.Warnf("ServerlessMetricAgent.Stop: demultiplexer type %T does not implement WaitForPendingSamples; skipping drain", c.Demux)
+		return nil
+	}
+	return waiter.WaitForPendingSamples(ctx)
+}
 
-	if demux != nil {
-		statsd, err := dogstatFactory.NewServer(demux, extraTags)
-		if err != nil {
-			log.Errorf("Unable to start the DogStatsD server: %s", err)
-		} else {
-			c.dogStatsDServer = statsd
-			c.Demux = demux
-			c.tags = extraTags
-			c.enhancedMetricTags = enhancedMetricTags
-			c.enhancedUsageMetricTags = enhancedUsageMetricTags
+// ServerlessFlusher is the subset of the DogStatsD server interface used by
+// Shutdown to drain in-flight worker batchers before the demux drains. The
+// concrete implementation is dogstatsdServer.Component.ServerlessFlush, which
+// calls aggregator.ForceFlushToSerializer and blocks unboundedly on the
+// flush channel — Shutdown wraps it with an external timer so a stuck flush
+// can't eat the whole shutdown grace window.
+type ServerlessFlusher interface {
+	ServerlessFlush(time.Duration)
+}
+
+// Shutdown drains the serverless metrics pipeline in two phases.
+//
+// IMPORTANT: Shutdown is only safe to call when the process is about to exit.
+// It leaks goroutines on timeout (phase 1), and Stop (phase 2) blocks new
+// samples from reaching the demultiplexer. Do not call Shutdown in any context
+// where the agent is expected to continue running afterward.
+//
+//  1. flusher.ServerlessFlush(0): drain DogStatsD worker batchers into the
+//     aggregator. Run in a goroutine and bounded by flushTimeout via an
+//     external timer — the underlying ForceFlushToSerializer call has no
+//     internal deadline. On overrun, the goroutine is leaked (it cannot
+//     be cancelled) but Shutdown returns so the rest of the shutdown
+//     sequence can proceed; the process is exiting anyway.
+//
+//  2. agent.Stop(ctx) with drainTimeout: wait for the time-sampler workers
+//     to drain every sample queued during phase 1 (and earlier shutdown
+//     phases) so the subsequent Fx OnStop demux.Stop(true) sees an empty
+//     channel.
+//
+// Both phases are best-effort: failures are logged and shutdown continues.
+// nil agent and nil flusher are treated as no-ops so callers can wire this
+// in unconditionally regardless of API-key gating.
+func Shutdown(agent *ServerlessMetricAgent, flusher ServerlessFlusher, flushTimeout, drainTimeout time.Duration) {
+	if flusher != nil {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			flusher.ServerlessFlush(0)
+		}()
+		select {
+		case <-done:
+		case <-time.After(flushTimeout):
+			log.Warnf("dogstatsd ServerlessFlush exceeded %v; continuing shutdown, final batcher samples may be dropped", flushTimeout)
 		}
 	}
-}
 
-// IsReady indicates whether or not the DogStatsD server is ready
-func (c *ServerlessMetricAgent) IsReady() bool {
-	return c.dogStatsDServer != nil
-}
-
-// Flush triggers a DogStatsD flush
-func (c *ServerlessMetricAgent) Flush() {
-	if c.IsReady() {
-		c.dogStatsDServer.ServerlessFlush(c.SketchesBucketOffset)
-	}
-}
-
-// WaitForPendingSamples blocks until all buffered metric samples have been
-// consumed by the worker. Only safe during shutdown when no new samples
-// are being submitted.
-func (c *ServerlessMetricAgent) WaitForPendingSamples() {
-	if sd, ok := c.Demux.(*aggregator.ServerlessDemultiplexer); ok {
-		for sd.PendingSamples() > 0 {
-			runtime.Gosched()
+	if agent != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+		defer cancel()
+		if err := agent.Stop(ctx); err != nil {
+			pending := -1
+			if counter, ok := agent.Demux.(interface{ PendingSampleCount() int }); ok {
+				pending = counter.PendingSampleCount()
+			}
+			log.Warnf("metric agent drain timed out with %d samples still pending, they may be dropped: %v", pending, err)
 		}
-	}
-}
-
-// Stop stops the DogStatsD server
-func (c *ServerlessMetricAgent) Stop() {
-	if c.IsReady() {
-		c.dogStatsDServer.Stop()
 	}
 }
 
@@ -119,19 +124,19 @@ func (c *ServerlessMetricAgent) Stop() {
 // This method should be removed in a future major serverless-init release.
 // optional tags supplied as `key:value` strings through extraTags.
 func (c *ServerlessMetricAgent) AddLegacyEnhancedMetric(name string, value float64, metricSource metrics.MetricSource, extraTags ...string) {
-	c.sendMetricSample(name, value, metricSource, metrics.DistributionType, 0, c.tags, extraTags...)
+	c.sendMetricSample(name, value, metricSource, metrics.DistributionType, 0, c.tags.Metric, extraTags...)
 }
 
 // AddEnhancedMetric reports a metric value to the intake with the given timestamp and tags selected for enhanced metrics.
 // optional tags supplied as `key:value` strings through extraTags.
 func (c *ServerlessMetricAgent) AddEnhancedMetric(name string, value float64, metricSource metrics.MetricSource, timestamp float64, extraTags ...string) {
-	c.sendMetricSample(name, value, metricSource, metrics.DistributionType, timestamp, c.enhancedMetricTags, extraTags...)
+	c.sendMetricSample(name, value, metricSource, metrics.DistributionType, timestamp, c.tags.EnhancedMetric, extraTags...)
 }
 
 // AddEnhancedUsageMetric reports a metric value to the intake with the given timestamp and tags selected for enhanced usage metrics.
 // optional tags supplied as `key:value` strings through extraTags.
 func (c *ServerlessMetricAgent) AddEnhancedUsageMetric(name string, value float64, metricSource metrics.MetricSource, timestamp float64, extraTags ...string) {
-	c.sendMetricSample(name, value, metricSource, metrics.GaugeType, timestamp, c.enhancedUsageMetricTags, extraTags...)
+	c.sendMetricSample(name, value, metricSource, metrics.GaugeType, timestamp, c.tags.EnhancedUsageMetric, extraTags...)
 }
 
 // sendMetricSample records a distribution metric sample using the agent's extra tags plus any
@@ -158,14 +163,4 @@ func (c *ServerlessMetricAgent) sendMetricSample(name string, value float64, met
 		Timestamp:  timestamp,
 		Source:     metricSource,
 	})
-}
-
-func buildDemultiplexer(multipleEndpointConfig MultipleEndpointConfig, forwarderTimeout time.Duration, tagger tagger.Component, shouldForceFlushAllOnForceFlushToSerializer bool) (aggregator.Demultiplexer, error) {
-	log.Debugf("Using a SyncForwarder with a %v timeout", forwarderTimeout)
-	keysPerDomain, err := multipleEndpointConfig.GetMultipleEndpoints()
-	if err != nil {
-		log.Errorf("Misconfiguration of agent endpoints: %s", err)
-		return nil, err
-	}
-	return aggregator.InitAndStartServerlessDemultiplexer(keysPerDomain, forwarderTimeout, tagger, shouldForceFlushAllOnForceFlushToSerializer)
 }
