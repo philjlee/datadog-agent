@@ -126,7 +126,6 @@ type dsdServer struct {
 
 	packetsIn               chan packets.Packets
 	captureChan             chan packets.Packets
-	serverlessFlushChan     chan bool
 	sharedPacketPool        *packets.Pool
 	sharedPacketPoolManager *packets.PoolManager[packets.Packet]
 	sharedFloat64List       *float64ListPool
@@ -202,7 +201,6 @@ func initTelemetry() {
 	dogstatsdExpvars.Set("UnterminatedMetricErrors", &dogstatsdUnterminatedMetricErrors)
 }
 
-// TODO: (components) - merge with newServerCompat once NewServerlessServer is removed
 // NewComponent creates a new dogstatsd server component.
 func NewComponent(deps dependencies) Provides {
 	s := newServerCompat(deps.Config, deps.Log, deps.Hostname, deps.Replay, deps.Debug, deps.Params.Serverless, deps.Demultiplexer, deps.WMeta, deps.PidMap, deps.Telemetry, deps.FilterList)
@@ -296,7 +294,6 @@ func newServerCompat(cfg model.ReaderWriter, log log.Component, hostname hostnam
 		demultiplexer:           demux,
 		listeners:               nil,
 		stopChan:                make(chan bool),
-		serverlessFlushChan:     make(chan bool),
 		health:                  nil,
 		histToDist:              histToDist,
 		histToDistPrefix:        histToDistPrefix,
@@ -611,12 +608,41 @@ func (s *dsdServer) forwarder(fcon net.Conn) {
 func (s *dsdServer) ServerlessFlush(sketchesBucketDelay time.Duration) {
 	s.log.Debug("Received a Flush trigger")
 
-	// make all workers flush their aggregated data (in the batchers) into the time samplers
-	s.serverlessFlushChan <- true
+	// Snapshot the workers under the start/stop lock so we don't race with
+	// Start/Stop. If the server isn't running there are no workers and nothing
+	// to flush at the worker level — fall through to the aggregator flush.
+	s.startedMtx.RLock()
+	workers := make([]*worker, len(s.workers))
+	copy(workers, s.workers)
+	s.startedMtx.RUnlock()
+
+	// Fan out to each worker's dedicated flushChan. Each worker receives once
+	// on its own channel and runs batcher.flush() exactly once, draining every
+	// worker's batched samples into the time sampler. The select on stopChan
+	// guards against a racing Stop closing the worker loop between our snapshot
+	// and the unbuffered send: if the server is stopping, workers exit on
+	// <-stopChan and would never receive on flushChan, so we abandon the send
+	// and break out of the loop early.
+workerFlushLoop:
+	for i, w := range workers {
+		select {
+		case w.flushChan <- struct{}{}:
+		case <-s.stopChan:
+			// Server is stopping; workers have already exited their run loop so
+			// they will never receive on flushChan. Abandon the remaining sends
+			// and proceed to the aggregator flush with whatever samples made it.
+			s.log.Debugf("ServerlessFlush: server stopped; abandoning flush for %d remaining worker(s) (flushed %d/%d)", len(workers)-i, i, len(workers))
+			break workerFlushLoop
+		}
+	}
 
 	start := time.Now()
-	// flush the aggregator to have the serializer/forwarder send data to the backend.
-	// We add 10 seconds to the interval to ensure that we're getting the whole sketches bucket
+	// Flush the aggregator so the serializer/forwarder push data to the backend.
+	// sketchesBucketDelay is a caller-controlled offset added to `start` for
+	// sketches bucket alignment (historically used by AWS Lambda callers that
+	// passed a non-zero delay to capture the whole in-flight sketches bucket).
+	// The only current production caller (cmd/serverless-init) passes 0, i.e.
+	// no offset — the flush is anchored at `start`.
 	s.demultiplexer.ForceFlushToSerializer(start.Add(sketchesBucketDelay), true)
 }
 
