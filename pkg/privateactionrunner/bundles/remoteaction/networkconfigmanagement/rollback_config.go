@@ -75,7 +75,7 @@ func (h *RollbackConfigHandler) Run(
 		return nil, fmt.Errorf("failed to parse rollbackConfig inputs: %w", err)
 	}
 	if inputs.ConfigVersion == "" {
-		return nil, errors.New("rollbackConfig: config_uuid input is required")
+		return nil, errors.New("rollbackConfig: ConfigVersion input is required")
 	}
 
 	endpoint, err := h.ipcClient.NewIPCEndpoint("/agent/ncm/config")
@@ -122,6 +122,7 @@ func (h *RollbackConfigHandler) Run(
 	if err != nil {
 		return nil, fmt.Errorf("%v: %w", inputs.DeviceID, err)
 	}
+	defer client.Close()
 
 	err = client.PushConfig(ctx, storedConfig.RawConfig)
 	if err != nil {
